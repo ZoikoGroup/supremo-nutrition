@@ -1,13 +1,10 @@
 """Creates tables and loads the store: roles, admin, catalogue, shipping, coupons, banners and pages.
 
     python -m app.seed            # safe to re-run: only adds what is missing
-    python -m app.seed --demo     # also adds demo customers and ~60 days of sample orders (for local testing)
 """
 
 import json
-import random
-import sys
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from pathlib import Path
 
 from sqlalchemy import select
@@ -15,12 +12,10 @@ from sqlalchemy import select
 from .config import settings
 from .database import Base, SessionLocal, add_missing_columns, engine
 from .models import (
-    AdminRole, Banner, BlogPost, Category, Coupon, Order, OrderEvent, OrderItem, Page, Payment, Product, ProductVariant,
+    AdminRole, Banner, BlogPost, Category, Coupon, Page, Product, ProductVariant,
     ShippingMethod, StockMovement, User,
 )
-from .orders import new_number
 from .permissions import DEFAULT_ROLES
-from .pricing import money
 from .security import hash_password
 
 DATA = Path(__file__).parent / "data"
@@ -46,8 +41,6 @@ def seed_users(db, roles):
         return u
 
     ensure(settings.admin_email.lower(), "Store Admin", settings.admin_password, "STAFF", roles["Super Admin"])
-    ensure("manager@supremonutrition.com", "Store Manager", "Manager@12345", "STAFF", roles["Store Manager"])
-    ensure("demo@supremonutrition.com", "Demo Customer", "Demo@12345")
     db.flush()
 
 
@@ -257,79 +250,6 @@ def seed_pages(db):
             db.add(Page(slug=slug, title=title, content=content))
 
 
-DEMO_NAMES = ["Oliver Bennett", "Amelia Hughes", "Jack Patel", "Isla Robinson", "Harry Wilson", "Sophie Turner",
-              "Leo Clarke", "Mia Edwards", "Noah Wright", "Grace Walker", "Ethan Shah", "Freya Lewis"]
-CITIES = [("London", "SW1A 1AA"), ("Manchester", "M1 1AE"), ("Birmingham", "B1 1AA"), ("Leeds", "LS1 1UR"),
-          ("Bristol", "BS1 4DJ"), ("Glasgow", "G1 1XQ"), ("Edinburgh", "EH1 1YZ"), ("Cardiff", "CF10 1EP")]
-
-
-def seed_demo_orders(db):
-    """Sample customers and orders so the dashboard has something to show. Local testing only."""
-    if db.scalar(select(Order.id).limit(1)):
-        return 0
-    rng = random.Random(42)
-    variants = db.scalars(select(ProductVariant).join(Product).where(Product.is_active.is_(True))).all()
-    customers = []
-    now = datetime.now(timezone.utc)
-    for i, name in enumerate(DEMO_NAMES):
-        email = name.lower().replace(" ", ".") + "@example.com"
-        u = db.scalar(select(User).where(User.email == email))
-        if not u:
-            u = User(name=name, email=email, password_hash=hash_password("Demo@12345"),
-                     created_at=now - timedelta(days=rng.randint(5, 90)))
-            db.add(u)
-        customers.append(u)
-    db.flush()
-    n = 0
-    for day in range(60, -1, -1):
-        for _ in range(rng.choice([0, 1, 1, 2, 2, 3])):
-            u = rng.choice(customers)
-            picks = rng.sample(variants, rng.randint(1, 3))
-            items = [(v, rng.choice([1, 1, 2])) for v in picks]
-            subtotal = sum(v.price * q for v, q in items)
-            shipping = 0 if subtotal >= 4000 else 399
-            created = now - timedelta(days=day, hours=rng.randint(0, 20))
-            age = day
-            status = ("DELIVERED" if age > 6 else "SHIPPED" if age > 3 else "PROCESSING" if age > 1 else
-                      rng.choice(["CONFIRMED", "PENDING"]))
-            if rng.random() < 0.06:
-                status = "CANCELLED"
-            city, pc = rng.choice(CITIES)
-            o = Order(order_number=new_number(), user_id=u.id, email=u.email, status=status, payment_method="ONLINE",
-                      payment_status="REFUNDED" if status == "CANCELLED" else "PAID", subtotal=subtotal, discount=0,
-                      shipping=shipping, cod_fee=0, tax=round(subtotal - subtotal / 1.2), total=subtotal + shipping,
-                      refunded_amount=subtotal + shipping if status == "CANCELLED" else 0,
-                      shipping_method="Standard UK Delivery", created_at=created, updated_at=created,
-                      address={"fullName": u.name, "phone": "+44 7700 900" + str(rng.randint(100, 999)),
-                               "line1": f"{rng.randint(1, 200)} High Street", "city": city, "postalCode": pc,
-                               "country": "United Kingdom"},
-                      courier="Royal Mail" if status in {"SHIPPED", "DELIVERED"} else None,
-                      tracking_number=f"RM{rng.randint(10**8, 10**9)}GB" if status in {"SHIPPED", "DELIVERED"} else None,
-                      delivered_at=created + timedelta(days=4) if status == "DELIVERED" else None,
-                      estimated_delivery=created + timedelta(days=5),
-                      items=[OrderItem(product_id=v.product_id, variant_id=v.id, name=v.product.name,
-                                       variant_name=v.label, sku=v.sku, slug=v.product.slug,
-                                       image=v.image or v.product.images[0], price=v.price, quantity=q)
-                             for v, q in items])
-            o.events = [OrderEvent(status="PENDING", title="Order placed", note="Paid online", created_at=created),
-                        OrderEvent(status="CONFIRMED", title="Payment received", note=f"{money(o.total)} paid online",
-                                   created_at=created)]
-            for st, d in (("PROCESSING", 1), ("SHIPPED", 2), ("DELIVERED", 4)):
-                if status in {"PROCESSING", "SHIPPED", "DELIVERED"} and \
-                        ["PROCESSING", "SHIPPED", "DELIVERED"].index(st) <= \
-                        ["PROCESSING", "SHIPPED", "DELIVERED"].index(status):
-                    o.events.append(OrderEvent(status=st, title={"PROCESSING": "Packing your order", "SHIPPED": "Shipped",
-                                                                  "DELIVERED": "Delivered"}[st],
-                                               created_at=created + timedelta(days=d)))
-            if status == "CANCELLED":
-                o.events.append(OrderEvent(status="CANCELLED", title="Order cancelled", created_at=created))
-            o.payments = [Payment(user_id=u.id, provider="demo", provider_order_id=f"demo_pi_seed{n}",
-                                  provider_payment_id=f"demo_ch_seed{n}", method="card", amount=o.total,
-                                  status="REFUNDED" if status == "CANCELLED" else "CAPTURED", created_at=created)]
-            db.add(o)
-            n += 1
-    return n
-
 
 def main():
     Base.metadata.create_all(bind=engine)
@@ -343,11 +263,9 @@ def main():
         seed_banners(db)
         seed_pages(db)
         blog = seed_blog(db)
-        demo = seed_demo_orders(db) if "--demo" in sys.argv else 0
         db.commit()
-    print(f"Seeded: {added} new products, {blog} new articles, {demo} demo orders.")
+    print(f"Seeded: {added} new products, {blog} new articles.")
     print(f"Admin login: {settings.admin_email} / (ADMIN_PASSWORD from .env)")
-    print("Demo customer: demo@supremonutrition.com / Demo@12345")
 
 
 if __name__ == "__main__":

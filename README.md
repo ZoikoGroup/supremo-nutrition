@@ -27,8 +27,8 @@ cd backend
 python -m venv .venv
 .venv/Scripts/activate                # Windows. On macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env                  # set DATABASE_URL (same password) and a long random JWT_SECRET
-python -m app.seed --demo             # catalogue, roles, coupons, banners, pages, demo orders
+cp .env.example .env                  # set DATABASE_URL (same password), a long random JWT_SECRET, ADMIN_EMAIL and ADMIN_PASSWORD
+python -m app.seed                    # admin account, roles, catalogue, coupons, banners, pages, blog
 uvicorn app.main:app --port 8010 --reload --reload-dir app
 
 # 3. Storefront
@@ -38,17 +38,11 @@ cp .env.example .env                  # JWT_SECRET must equal the backend's
 npm run dev                           # http://localhost:3200
 ```
 
-`python -m app.seed` can be re-run safely: it adds only what is missing. `--demo` also creates 12 demo customers and about 60 days of orders, so the dashboard charts have data.
+`python -m app.seed` can be re-run safely: it adds only what is missing.
 
-### Logins created by the seed
+### Admin login
 
-| Role | Email | Password |
-| --- | --- | --- |
-| Super Admin | `ADMIN_EMAIL` from `backend/.env` | `ADMIN_PASSWORD` from `backend/.env` |
-| Store Manager | manager@supremonutrition.com | Manager@12345 |
-| Customer | demo@supremonutrition.com | Demo@12345 |
-
-**Change these passwords before going live.**
+The seed creates one Super Admin account: sign in at `/admin` with `ADMIN_EMAIL` and `ADMIN_PASSWORD` from `backend/.env`. No other staff or customer accounts are created. Add more staff in Admin → Staff.
 
 ## Payments
 
