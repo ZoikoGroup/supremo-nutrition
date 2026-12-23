@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 
 const MIN_MS = 2100; // fallback when the animation can't be observed
 const KEY = "sn-intro-seen";
@@ -11,11 +11,13 @@ const KEY = "sn-intro-seen";
  * any JavaScript runs; an inline script in <head> hides it before first paint when it was already shown.
  */
 export function Splash() {
+  // React owns this node: never remove it with el.remove(), or React later crashes reconciling <body>
+  const [gone, setGone] = useState(false);
   useEffect(() => {
     const el = document.getElementById("sn-splash");
     if (!el) return;
     if (document.documentElement.classList.contains("sn-intro-seen")) {
-      el.remove();
+      queueMicrotask(() => setGone(true)); // already hidden by CSS
       return;
     }
     try {
@@ -26,7 +28,9 @@ export function Splash() {
       if (done) return;
       done = true;
       el.classList.add("sp-out");
-      setTimeout(() => el.remove(), 1100);
+      // if React ever remounts this (e.g. the root layout re-renders), CSS keeps it hidden instead of replaying it
+      setTimeout(() => document.documentElement.classList.add("sn-intro-seen"), 1100);
+      setTimeout(() => setGone(true), 1100);
     };
     // reveal right after the 100% flash has played, however late the CSS started (slow networks, dev mode)
     const flash = el.getAnimations({ subtree: true }).find((a) => (a as CSSAnimation).animationName === "sp-flash");
@@ -36,6 +40,7 @@ export function Splash() {
     return () => clearTimeout(cap);
   }, []);
 
+  if (gone) return null;
   return (
     <div id="sn-splash" aria-hidden className="splash">
       {/* the two halves that slide apart to reveal the site */}
