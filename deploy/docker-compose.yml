@@ -1,0 +1,43 @@
+# Production stack for Supremo Nutrition (runs on the apps VM).
+# Secrets live in /srv/env/supremo-*.env on the VM, never in git.
+services:
+  db:
+    image: postgres:17-alpine
+    container_name: supremo-db
+    restart: unless-stopped
+    env_file: /srv/env/supremo-db.env
+    environment:
+      POSTGRES_DB: supremo
+      POSTGRES_USER: supremo
+    volumes:
+      - /srv/data/supremo-pg:/var/lib/postgresql/data
+    networks: [web]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U supremo -d supremo"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    image: supremo-api:latest
+    container_name: supremo-api
+    restart: unless-stopped
+    env_file: /srv/env/supremo-api.env
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - /srv/data/supremo-uploads:/app/uploads
+    networks: [web]
+
+  web:
+    image: supremo-web:latest
+    container_name: supremo-web
+    restart: unless-stopped
+    env_file: /srv/env/supremo-web.env
+    depends_on: [api]
+    networks: [web]
+
+networks:
+  web:
+    external: true

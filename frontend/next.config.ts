@@ -4,6 +4,7 @@ import legacyBlogSlugs from "./legacy-blog-slugs.json";
 const api = new URL(process.env.API_URL ?? "http://127.0.0.1:8010");
 
 const nextConfig: NextConfig = {
+  output: "standalone",
   turbopack: {
     rules: {
       "*.css": {
