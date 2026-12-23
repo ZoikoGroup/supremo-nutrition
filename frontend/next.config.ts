@@ -46,7 +46,8 @@ const nextConfig: NextConfig = {
     ];
   },
   experimental: {
-    serverActions: { bodySizeLimit: "6mb" }, // admin image uploads
+    serverActions: { bodySizeLimit: "26mb" }, // admin image uploads and Word/PDF blog imports
+    proxyClientMaxBodySize: "26mb", // the admin proxy must let the same uploads through
   },
 };
 

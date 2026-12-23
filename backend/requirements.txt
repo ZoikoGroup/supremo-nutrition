@@ -12,3 +12,6 @@ httpx>=0.28
 certifi>=2024.8
 stripe>=12.0
 pillow>=11.0
+mammoth>=1.8
+markdownify>=0.14
+pdfplumber>=0.11

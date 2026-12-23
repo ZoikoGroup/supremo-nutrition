@@ -39,6 +39,8 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(255))
     phone: Mapped[str | None] = mapped_column(String(40))
+    avatar: Mapped[str | None] = mapped_column(String(500))  # profile photo URL
+    stripe_customer_id: Mapped[str | None] = mapped_column(String(64))  # where Stripe keeps their saved cards
     role: Mapped[str] = mapped_column(String(10), default="CUSTOMER")  # CUSTOMER | STAFF
     admin_role_id: Mapped[str | None] = mapped_column(ForeignKey("admin_roles.id", ondelete="SET NULL"))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
@@ -49,6 +51,7 @@ class User(Base):
 
     admin_role: Mapped[AdminRole | None] = relationship(back_populates="users")
     addresses: Mapped[list["Address"]] = relationship(back_populates="user", cascade="all, delete-orphan")
+    saved_cards: Mapped[list["SavedCard"]] = relationship(back_populates="user", cascade="all, delete-orphan")
     orders: Mapped[list["Order"]] = relationship(back_populates="user")
     reviews: Mapped[list["Review"]] = relationship(back_populates="user", cascade="all, delete-orphan")
 
@@ -75,6 +78,29 @@ class Address(Base):
     is_default: Mapped[bool] = mapped_column(Boolean, default=False)
 
     user: Mapped[User] = relationship(back_populates="addresses")
+
+
+class SavedCard(Base):
+    """A card the customer saved for faster checkout.
+
+    Only display details are stored here. The card itself lives with Stripe (``provider_ref`` is the Stripe
+    PaymentMethod id); the full number and security code never reach this server.
+    """
+    __tablename__ = "saved_cards"
+    id: Mapped[str] = mapped_column(String(32), primary_key=True, default=_id)
+    user_id: Mapped[str] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    provider: Mapped[str] = mapped_column(String(20))  # stripe | demo
+    provider_ref: Mapped[str] = mapped_column(String(100))
+    brand: Mapped[str] = mapped_column(String(20))  # visa, mastercard, amex…
+    last4: Mapped[str] = mapped_column(String(4))
+    exp_month: Mapped[int] = mapped_column(Integer)
+    exp_year: Mapped[int] = mapped_column(Integer)
+    holder_name: Mapped[str | None] = mapped_column(String(120))
+    nickname: Mapped[str | None] = mapped_column(String(40))
+    is_default: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+    user: Mapped[User] = relationship(back_populates="saved_cards")
 
 
 # ───────────── Catalogue ─────────────

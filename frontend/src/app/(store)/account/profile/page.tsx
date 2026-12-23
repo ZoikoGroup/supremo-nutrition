@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { ShieldCheck } from "lucide-react";
+import { AvatarUploader } from "@/components/account/avatar-uploader";
 import { PasswordForm, ProfileForm } from "@/components/account/profile-forms";
 import { api } from "@/lib/api";
 import type { User } from "@/lib/types";
@@ -20,6 +21,7 @@ export default async function ProfilePage() {
           <ShieldCheck className="size-4 text-volt" /> Member since {formatDate(user.createdAt, { month: "long", year: "numeric" })}
         </p>
       </div>
+      <AvatarUploader name={user.name} avatar={user.avatar ?? null} />
       <ProfileForm user={user} />
       <PasswordForm />
     </div>

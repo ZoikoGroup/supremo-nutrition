@@ -32,6 +32,7 @@ def create_access_token(user: User) -> str:
         "sub": user.id,
         "name": user.name,
         "email": user.email,
+        "avatar": user.avatar,
         "role": user.role,
         "perms": user.permissions,  # for UI only; the API re-checks the role in the database
         "iat": now,

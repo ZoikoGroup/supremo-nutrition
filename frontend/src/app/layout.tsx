@@ -1,6 +1,9 @@
 import type { Metadata, Viewport } from "next";
 import { Archivo, JetBrains_Mono, Manrope } from "next/font/google";
+import { Suspense } from "react";
 import { Toaster } from "sonner";
+import { RouteProgress } from "@/components/system/route-progress";
+import { Splash } from "@/components/system/splash";
 import { site } from "@/lib/site";
 import "./globals.css";
 
@@ -68,6 +71,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       suppressHydrationWarning
     >
       <body className="flex min-h-full flex-col">
+        <Splash />
+        <Suspense fallback={null}>
+          <RouteProgress />
+        </Suspense>
         {children}
         <Toaster
           position="bottom-center"

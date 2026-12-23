@@ -15,9 +15,9 @@ import { ProductImage } from "@/components/ui/product-image";
 import { useMounted } from "@/hooks/use-mounted";
 import { cartLines, useCart } from "@/store/cart";
 import { cn, formatPrice } from "@/lib/utils";
-import type { Address, Order } from "@/lib/types";
+import type { Address, Order, SavedCard } from "@/lib/types";
 import { DemoCard, type DemoCardValues } from "./demo-card";
-import { StripePay } from "./stripe-pay";
+import { StripePay, stripeFor } from "./stripe-pay";
 import { CouponBox, Totals } from "./summary";
 import { useQuote } from "./use-quote";
 
@@ -30,12 +30,15 @@ export function CheckoutFlow({
   addresses,
   payment,
   codEnabled,
+  cards = [],
 }: {
   email: string;
   name: string;
   addresses: Address[];
   payment: PaymentConfig;
   codEnabled: boolean;
+  /** Cards saved in the account (expired ones are left out). */
+  cards?: SavedCard[];
 }) {
   const router = useRouter();
   const mounted = useMounted();
@@ -50,6 +53,9 @@ export function CheckoutFlow({
   const [chosenMethod, setMethod] = useState<"ONLINE" | "COD">("ONLINE");
   const [notes, setNotes] = useState("");
   const [card, setCard] = useState<DemoCardValues>({ number: "", expiry: "", cvc: "", name });
+  const usable = cards.filter((c) => !c.expired);
+  const [cardChoice, setCardChoice] = useState<string>(() => (usable.find((c) => c.isDefault) ?? usable[0])?.id ?? "new");
+  const savedCard = usable.find((c) => c.id === cardChoice) ?? null;
   const [intent, setIntent] = useState<Intent | null>(null);
   const [busy, setBusy] = useState(false);
   const [placed, setPlaced] = useState(false);
@@ -133,13 +139,29 @@ export function CheckoutFlow({
         await submitOrder({ ...base(), paymentMethod: "COD" });
         return;
       }
-      const started = await startPayment({ items: cartLines(items), coupon: quote?.coupon?.code ?? null, shippingMethodId: shippingMethodId! });
+      const started = await startPayment({ items: cartLines(items), coupon: quote?.coupon?.code ?? null, shippingMethodId: shippingMethodId!, savedCardId: savedCard?.id ?? null });
       if (!started.ok) return void toast.error(started.error);
+      if (started.data.provider === "stripe" && savedCard) {
+        // the payment is already tied to the saved card: confirm it (Stripe shows 3-D Secure if the bank asks)
+        const key = started.data.publishableKey ?? payment.publishableKey;
+        const stripe = key ? await stripeFor(key) : null;
+        if (!stripe || !started.data.clientSecret) return void toast.error("Card payments aren't available right now");
+        const { error, paymentIntent } = await stripe.confirmCardPayment(started.data.clientSecret);
+        if (error || paymentIntent?.status !== "succeeded") {
+          const reason = error?.message ?? "Your payment didn't go through";
+          await reportPaymentFailed(started.data.providerOrderId, reason);
+          return void toast.error(reason);
+        }
+        await submitOrder({ ...base(), paymentMethod: "ONLINE", payment: { providerOrderId: paymentIntent.id } });
+        return;
+      }
       if (started.data.provider === "stripe") {
         setIntent(started.data);
         return;
       }
-      const charged = await demoPay({ paymentId: started.data.paymentId, cardNumber: card.number, expiry: card.expiry, cvc: card.cvc, name: card.name });
+      const charged = savedCard
+        ? await demoPay({ paymentId: started.data.paymentId, savedCardId: savedCard.id })
+        : await demoPay({ paymentId: started.data.paymentId, cardNumber: card.number, expiry: card.expiry, cvc: card.cvc, name: card.name });
       if (!charged.ok) {
         await reportPaymentFailed(started.data.providerOrderId, charged.error);
         return void toast.error(charged.error);
@@ -150,7 +172,7 @@ export function CheckoutFlow({
     }
   };
 
-  const demoReady = payment.provider !== "demo" || (card.number.replace(/\s/g, "").length >= 12 && /^\d{2}\s*\/\s*\d{2}$/.test(card.expiry) && card.cvc.length >= 3);
+  const demoReady = payment.provider !== "demo" || !!savedCard || (card.number.replace(/\s/g, "").length >= 12 && /^\d{2}\s*\/\s*\d{2}$/.test(card.expiry) && card.cvc.length >= 3);
 
   return (
     <div className="pb-24">
@@ -250,7 +272,41 @@ export function CheckoutFlow({
               </div>
             )}
 
-            {method === "ONLINE" && payment.provider === "demo" && <DemoCard value={card} onChange={setCard} />}
+            {method === "ONLINE" && !locked && usable.length > 0 && (
+              <div className="mt-6">
+                <div className="mb-3 flex items-center justify-between">
+                  <p className="label !mb-0">Saved cards</p>
+                  <Link href="/account/payments" className="text-xs font-semibold text-flame hover:underline">Manage cards</Link>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {usable.map((c) => (
+                    <Choice key={c.id} on={cardChoice === c.id} onClick={() => setCardChoice(c.id)} row>
+                      <span className="grid h-8 w-12 shrink-0 place-items-center rounded-md bg-gradient-to-br from-iron to-coal font-display text-[9px] font-black italic tracking-wide text-bone ring-1 ring-white/10">
+                        {c.brand === "mastercard" ? "MC" : c.brand.toUpperCase().slice(0, 4)}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="truncate font-semibold">{c.nickname || `•••• ${c.last4}`}</p>
+                        <p className="text-xs text-smoke">
+                          {c.nickname ? `•••• ${c.last4} · ` : ""}Expires {String(c.expMonth).padStart(2, "0")}/{String(c.expYear).slice(-2)}
+                          {c.isDefault ? " · Default" : ""}
+                        </p>
+                      </div>
+                    </Choice>
+                  ))}
+                  <Choice on={cardChoice === "new"} onClick={() => setCardChoice("new")} row>
+                    <span className="grid h-8 w-12 shrink-0 place-items-center rounded-md border border-dashed border-white/20 text-mist">
+                      <Plus className="size-4" />
+                    </span>
+                    <div>
+                      <p className="font-semibold">Use a new card</p>
+                      <p className="text-xs text-smoke">{payment.provider === "stripe" ? "Card, Apple Pay, Google Pay" : "Enter card details"}</p>
+                    </div>
+                  </Choice>
+                </div>
+              </div>
+            )}
+
+            {method === "ONLINE" && payment.provider === "demo" && !savedCard && <DemoCard value={card} onChange={setCard} />}
 
             {intent?.clientSecret && intent.publishableKey && (
               <StripePay
@@ -311,7 +367,7 @@ export function CheckoutFlow({
 
             {!locked && (
               <Button size="lg" variant="spectrum" className="w-full" loading={busy} disabled={!quote || loading || !!blocking || !demoReady} onClick={onPlace}>
-                {method === "COD" ? <>Place order · {quote ? formatPrice(quote.total) : "…"}</> : payment.provider === "stripe" ? <>Continue to payment <Lock className="size-4" /></> : <>Pay {quote ? formatPrice(quote.total) : "…"} <Lock className="size-4" /></>}
+                {method === "COD" ? <>Place order · {quote ? formatPrice(quote.total) : "…"}</> : payment.provider === "stripe" && !savedCard ? <>Continue to payment <Lock className="size-4" /></> : <>Pay {quote ? formatPrice(quote.total) : "…"} <Lock className="size-4" /></>}
               </Button>
             )}
             <p className="flex items-start gap-2 text-[11px] leading-relaxed text-smoke">

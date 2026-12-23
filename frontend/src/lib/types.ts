@@ -7,6 +7,7 @@ export type User = {
   name: string;
   email: string;
   phone: string | null;
+  avatar?: string | null;
   role: Role;
   permissions: string[];
   marketingOptIn: boolean;
@@ -527,4 +528,18 @@ export type PartnerApplication = {
   adminNote: string | null;
   createdAt: string;
   updatedAt: string;
+};
+
+export type SavedCard = {
+  id: string;
+  provider: "stripe" | "demo";
+  brand: string;
+  last4: string;
+  expMonth: number;
+  expYear: number;
+  holderName: string | null;
+  nickname: string | null;
+  isDefault: boolean;
+  expired: boolean;
+  createdAt: string;
 };

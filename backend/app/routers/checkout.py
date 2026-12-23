@@ -16,7 +16,7 @@ from .. import inventory, payments
 from ..config import settings
 from ..database import get_db
 from ..emails import notify
-from ..models import Address, Cart, Coupon, Order, OrderItem, Payment, ShippingMethod, User
+from ..models import Address, Cart, Coupon, Order, OrderItem, Payment, SavedCard, ShippingMethod, User
 from ..orders import ORDER_LOAD, add_event, new_number
 from ..pricing import (
     CartError, CouponError, money, active_shipping_methods, cod_allowed, compute_totals, find_valid_coupon, price_cart,
@@ -104,8 +104,9 @@ def _priced(db: Session, body, user: User):
 def start_payment(body: PaymentStartIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """Prices the bag and opens a payment for exactly that amount."""
     _, _, _, totals = _priced(db, body.model_copy(update={"payment_method": "ONLINE"}), user)
+    card = _saved_card(db, user, body.saved_card_id) if body.saved_card_id else None
     try:
-        intent_id, client_secret = payments.open_intent(totals["total"], user)
+        intent_id, client_secret = payments.open_intent(totals["total"], user, card)
     except payments.PaymentError as e:
         _bad(str(e), status.HTTP_502_BAD_GATEWAY)
     p = Payment(user_id=user.id, provider=payments.provider(), provider_order_id=intent_id, amount=totals["total"],
@@ -117,6 +118,15 @@ def start_payment(body: PaymentStartIn, user: User = Depends(get_current_user), 
                            amount=p.amount, currency=p.currency)
 
 
+def _saved_card(db: Session, user: User, card_id: str) -> SavedCard:
+    card = db.get(SavedCard, card_id)
+    if not card or card.user_id != user.id or card.provider != payments.provider():
+        _bad("This saved card is no longer available. Please choose another.")
+    if payments.card_expired(card):
+        _bad("This saved card has expired. Please choose another.")
+    return card
+
+
 @router.post("/demo-pay")
 def demo_pay(body: DemoPayIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     """The built-in test gateway (only when Stripe isn't configured). Card 4000 0000 0000 0002 declines."""
@@ -126,7 +136,10 @@ def demo_pay(body: DemoPayIn, user: User = Depends(get_current_user), db: Sessio
     if not p or p.user_id != user.id or p.status != "CREATED":
         _bad("This payment session has expired. Please try again.")
     try:
-        pay_id, sig = payments.demo_charge(p.provider_order_id, body.card_number, body.expiry, body.cvc)
+        if body.saved_card_id:
+            pay_id, sig = payments.demo_charge_saved(p.provider_order_id, _saved_card(db, user, body.saved_card_id))
+        else:
+            pay_id, sig = payments.demo_charge(p.provider_order_id, body.card_number, body.expiry, body.cvc)
     except payments.PaymentError as e:
         p.status, p.error = "FAILED", str(e)
         db.commit()

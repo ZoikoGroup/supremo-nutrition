@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion } from "motion/react";
-import { Heart, LayoutGrid, LogOut, MapPin, Package, RotateCcw, UserRound } from "lucide-react";
+import { CreditCard, Heart, LayoutGrid, LogOut, MapPin, Package, RotateCcw, UserRound } from "lucide-react";
 import { logout } from "@/app/actions/auth";
 import { cn } from "@/lib/utils";
 
@@ -12,6 +12,7 @@ const LINKS = [
   { href: "/account/orders", label: "Orders", icon: Package },
   { href: "/account/returns", label: "Returns", icon: RotateCcw },
   { href: "/account/addresses", label: "Addresses", icon: MapPin },
+  { href: "/account/payments", label: "Payment methods", icon: CreditCard },
   { href: "/wishlist", label: "Wishlist", icon: Heart },
   { href: "/account/profile", label: "Profile & security", icon: UserRound },
 ] as const;

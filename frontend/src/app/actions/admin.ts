@@ -38,6 +38,29 @@ export async function uploadImage(formData: FormData) {
   return attempt(() => api<{ url: string }>("/api/admin/upload", { method: "POST", body: fd }));
 }
 
+export type BlogImport = {
+  title: string;
+  excerpt: string | null;
+  content: string;
+  coverImage: string | null;
+  images: number;
+  tables: number;
+  words: number;
+  source: string;
+  warnings: string[];
+};
+
+/** Converts a Word / PDF / Markdown / text file into a blog draft (images are uploaded, nothing else is saved). */
+export async function importBlogDocument(formData: FormData) {
+  const session = await getSession();
+  if (!session || session.role !== "STAFF") return { ok: false as const, error: "Admin access required" };
+  const file = formData.get("file");
+  if (!(file instanceof File)) return { ok: false as const, error: "Choose a file" };
+  const fd = new FormData();
+  fd.append("file", file, file.name);
+  return attempt(() => api<BlogImport>("/api/admin/blog/import", { method: "POST", body: fd }));
+}
+
 /** Admin GET for client components that need fresh data after an action (e.g. stock ledger drawer). */
 export async function adminFetch<T = unknown>(path: string, query?: Record<string, string>) {
   const session = await getSession();

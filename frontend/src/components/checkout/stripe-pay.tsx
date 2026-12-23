@@ -10,9 +10,21 @@ import { Button } from "@/components/ui/button";
 import { formatPrice } from "@/lib/utils";
 
 const cache = new Map<string, ReturnType<typeof loadStripe>>();
-const stripeFor = (key: string) => {
+export const stripeFor = (key: string) => {
   if (!cache.has(key)) cache.set(key, loadStripe(key));
   return cache.get(key)!;
+};
+
+export const STRIPE_APPEARANCE = {
+  theme: "night" as const,
+  variables: {
+    colorPrimary: "#ff5b1f",
+    colorBackground: "#121216",
+    colorText: "#f4f1ea",
+    colorDanger: "#ff4d5e",
+    borderRadius: "14px",
+    fontFamily: "Manrope, system-ui, sans-serif",
+  },
 };
 
 type Props = {
@@ -32,17 +44,7 @@ export function StripePay(props: Props) {
         stripe={stripe}
         options={{
           clientSecret: props.clientSecret,
-          appearance: {
-            theme: "night",
-            variables: {
-              colorPrimary: "#ff5b1f",
-              colorBackground: "#121216",
-              colorText: "#f4f1ea",
-              colorDanger: "#ff4d5e",
-              borderRadius: "14px",
-              fontFamily: "Manrope, system-ui, sans-serif",
-            },
-          },
+          appearance: STRIPE_APPEARANCE,
         }}
       >
         <PayForm {...props} />

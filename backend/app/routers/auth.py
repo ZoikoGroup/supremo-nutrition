@@ -1,6 +1,11 @@
+import io
+import secrets
 from datetime import datetime, timezone
+from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile, status
+from fastapi.concurrency import run_in_threadpool
+from PIL import Image, ImageOps
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
@@ -106,3 +111,51 @@ def reset_password(body: ResetPasswordIn, db: Session = Depends(get_db)):
     db.commit()
     notify.password_changed(user)
     return Ok()
+
+
+# ───────────── profile photo ─────────────
+AVATAR_TYPES = {"image/jpeg", "image/png", "image/webp", "image/avif", "image/gif"}
+
+
+def _save_avatar(data: bytes) -> str:
+    """Square-crops the photo around its centre, resizes to 400×400 and stores it as WEBP."""
+    try:
+        im = Image.open(io.BytesIO(data))
+        im = ImageOps.exif_transpose(im)  # phone photos carry their rotation in EXIF
+        im = ImageOps.fit(im.convert("RGB"), (400, 400), Image.Resampling.LANCZOS)
+    except Exception as e:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "This image couldn't be read. Try a JPG or PNG.") from e
+    folder = Path(settings.upload_dir)
+    folder.mkdir(parents=True, exist_ok=True)
+    name = f"avatar-{secrets.token_hex(8)}.webp"
+    im.save(folder / name, "WEBP", quality=85, method=4)
+    return f"{settings.public_url.rstrip('/')}/uploads/{name}"
+
+
+def _delete_avatar_file(url: str | None):
+    prefix = f"{settings.public_url.rstrip('/')}/uploads/avatar-"
+    if url and url.startswith(prefix):
+        (Path(settings.upload_dir) / url.rsplit("/", 1)[-1]).unlink(missing_ok=True)
+
+
+@router.post("/me/avatar", response_model=AuthOut)
+async def upload_avatar(response: Response, file: UploadFile = File(...), user: User = Depends(get_current_user),
+                        db: Session = Depends(get_db)):
+    if (file.content_type or "") not in AVATAR_TYPES:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Upload a JPG, PNG, WEBP or GIF image")
+    data = await file.read(8 * 1024 * 1024 + 1)
+    if len(data) > 8 * 1024 * 1024:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "The photo must be 8 MB or smaller")
+    url = await run_in_threadpool(_save_avatar, data)
+    old, user.avatar = user.avatar, url
+    db.commit()
+    _delete_avatar_file(old)
+    return _issue(user, response)  # the token carries the photo for the header
+
+
+@router.delete("/me/avatar", response_model=AuthOut)
+def remove_avatar(response: Response, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    old, user.avatar = user.avatar, None
+    db.commit()
+    _delete_avatar_file(old)
+    return _issue(user, response)

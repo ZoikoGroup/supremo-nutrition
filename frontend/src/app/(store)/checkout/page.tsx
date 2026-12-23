@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { getPaymentConfig, listAddresses } from "@/app/actions/store";
+import { getPaymentConfig, listAddresses, listCards } from "@/app/actions/store";
 import { CheckoutFlow } from "@/components/checkout/checkout-flow";
 import { requireUser } from "@/lib/auth";
 import { getSettings } from "@/lib/queries";
@@ -8,10 +8,11 @@ export const metadata: Metadata = { title: "Secure checkout", robots: { index: f
 
 export default async function CheckoutPage() {
   const session = await requireUser("/checkout");
-  const [addresses, payment, settings] = await Promise.all([
+  const [addresses, payment, settings, cards] = await Promise.all([
     listAddresses(),
     getPaymentConfig().catch(() => ({ provider: "demo" as const, publishableKey: null, currency: "GBP" })),
     getSettings(),
+    listCards(),
   ]);
   return (
     <CheckoutFlow
@@ -20,6 +21,7 @@ export default async function CheckoutPage() {
       addresses={addresses.ok ? addresses.data : []}
       payment={payment}
       codEnabled={settings.codEnabled}
+      cards={cards.ok ? cards.data : []}
     />
   );
 }

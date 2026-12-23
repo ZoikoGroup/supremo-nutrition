@@ -29,8 +29,13 @@ export default async function AccountLayout({ children }: { children: React.Reac
           Supremo
         </div>
         <div className="container-x relative flex items-center gap-5 py-10 sm:py-14">
-          <div className="spectrum-border relative grid size-16 shrink-0 place-items-center rounded-2xl bg-coal font-display text-xl font-black sm:size-20 sm:text-2xl">
-            {initials || "S"}
+          <div className="spectrum-border relative grid size-16 shrink-0 place-items-center overflow-hidden rounded-2xl bg-coal font-display text-xl font-black sm:size-20 sm:text-2xl">
+            {session.avatar ? (
+              // eslint-disable-next-line @next/next/no-img-element -- profile photo from the API's uploads
+              <img src={session.avatar} alt="" className="size-full rounded-[inherit] object-cover" />
+            ) : (
+              initials || "S"
+            )}
           </div>
           <div className="min-w-0">
             <p className="eyebrow mb-2">My account</p>

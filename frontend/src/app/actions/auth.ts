@@ -83,3 +83,24 @@ export async function requestPasswordReset(email: string) {
 export async function resetPassword(token: string, password: string) {
   return attempt(() => api("/api/auth/reset-password", { method: "POST", auth: false, body: { token, password } }));
 }
+
+/** Uploads a profile photo; the new session token carries it so the header updates straight away. */
+export async function uploadAvatar(formData: FormData) {
+  const file = formData.get("file");
+  if (!(file instanceof File)) return { ok: false as const, error: "Choose a photo" };
+  const fd = new FormData();
+  fd.append("file", file, file.name);
+  const res = await attempt(() => api<AuthResponse>("/api/auth/me/avatar", { method: "POST", body: fd }));
+  if (!res.ok) return res;
+  await setSessionToken(res.data.accessToken);
+  revalidatePath("/", "layout");
+  return { ok: true as const, avatar: res.data.user.avatar ?? null };
+}
+
+export async function removeAvatar() {
+  const res = await attempt(() => api<AuthResponse>("/api/auth/me/avatar", { method: "DELETE" }));
+  if (!res.ok) return res;
+  await setSessionToken(res.data.accessToken);
+  revalidatePath("/", "layout");
+  return { ok: true as const };
+}

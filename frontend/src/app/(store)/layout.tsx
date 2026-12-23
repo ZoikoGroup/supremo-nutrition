@@ -14,7 +14,7 @@ export default async function StoreLayout({ children }: LayoutProps<"/">) {
     getGoals(),
     getNavMenus(),
   ]);
-  const user = session ? { name: session.name, role: session.role } : null;
+  const user = session ? { name: session.name, role: session.role, avatar: session.avatar ?? null } : null;
   return (
     <>
       <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-full focus:bg-bone focus:px-4 focus:py-2 focus:text-night">

@@ -20,7 +20,7 @@ type Props = {
   categories: Category[];
   goals: Goal[];
   menus: NavMenus;
-  user: { name: string; role: string } | null;
+  user: { name: string; role: string; avatar?: string | null } | null;
 };
 
 export function Header({ categories, goals, menus, user }: Props) {
@@ -146,7 +146,10 @@ export function Header({ categories, goals, menus, user }: Props) {
                 <Heart className="size-5" />
               </IconLink>
               <IconLink href={user ? (user.role === "STAFF" ? "/admin" : "/account") : "/login"} label="Account">
-                {user ? (
+                {user?.avatar ? (
+                  // eslint-disable-next-line @next/next/no-img-element -- tiny avatar from the API's uploads
+                  <img src={user.avatar} alt="" className="size-7 rounded-full object-cover ring-2 ring-white/80" />
+                ) : user ? (
                   <span className="grid size-7 place-items-center rounded-full bg-bone font-display text-xs font-black text-night">
                     {user.name.charAt(0).toUpperCase()}
                   </span>

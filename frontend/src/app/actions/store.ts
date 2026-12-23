@@ -12,6 +12,7 @@ import type {
   ProductCardData,
   Quote,
   Review,
+  SavedCard,
 } from "@/lib/types";
 
 type Line = { variantId: string; quantity: number };
@@ -81,7 +82,7 @@ export type CheckoutPayload = {
   shippingMethodId: string;
 };
 
-export async function startPayment(input: CheckoutPayload) {
+export async function startPayment(input: CheckoutPayload & { savedCardId?: string | null }) {
   return attempt(() =>
     api<{
       provider: "stripe" | "demo";
@@ -95,7 +96,7 @@ export async function startPayment(input: CheckoutPayload) {
   );
 }
 
-export async function demoPay(input: { paymentId: string; cardNumber: string; expiry: string; cvc: string; name?: string }) {
+export async function demoPay(input: { paymentId: string; cardNumber?: string; expiry?: string; cvc?: string; name?: string; savedCardId?: string }) {
   return attempt(() =>
     api<{ providerOrderId: string; providerPaymentId: string; signature: string }>("/api/checkout/demo-pay", {
       method: "POST",
@@ -218,4 +219,46 @@ export type PartnerApplicationInput = {
 export async function applyPartner(input: PartnerApplicationInput) {
   const body = Object.fromEntries(Object.entries(input).map(([k, v]) => [k, v === "" ? null : v]));
   return attempt(() => api<{ reference: string }>("/api/partners/applications", { method: "POST", auth: false, body }));
+}
+
+// ───────────── saved cards ─────────────
+export async function listCards() {
+  return attempt(() => api<SavedCard[]>("/api/account/cards"));
+}
+
+export async function startCardSetup() {
+  return attempt(() =>
+    api<{ provider: "stripe" | "demo"; setupIntentId: string | null; clientSecret: string | null; publishableKey: string | null }>(
+      "/api/account/cards/setup",
+      { method: "POST" },
+    ),
+  );
+}
+
+export type CardInput = {
+  setupIntentId?: string;
+  cardNumber?: string;
+  expiry?: string;
+  cvc?: string;
+  holderName?: string;
+  nickname?: string;
+  makeDefault?: boolean;
+};
+
+export async function addCard(input: CardInput) {
+  const res = await attempt(() => api<SavedCard>("/api/account/cards", { method: "POST", body: input }));
+  if (res.ok) revalidatePath("/account/payments");
+  return res;
+}
+
+export async function updateCard(id: string, input: { nickname?: string; isDefault?: boolean }) {
+  const res = await attempt(() => api<SavedCard>(`/api/account/cards/${id}`, { method: "PATCH", body: input }));
+  if (res.ok) revalidatePath("/account/payments");
+  return res;
+}
+
+export async function deleteCard(id: string) {
+  const res = await attempt(() => api(`/api/account/cards/${id}`, { method: "DELETE" }));
+  if (res.ok) revalidatePath("/account/payments");
+  return res;
 }

@@ -3,14 +3,16 @@
 import re
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
+from .. import doc_import
 from ..database import get_db
 from ..models import BlogPost, Product, User
-from ..schemas import BlogCardOut, BlogPostIn, BlogPostOut, Ok, Page, ProductCard
+from ..schemas import BlogCardOut, BlogPostIn, BlogPostOut, Ok, Page, ProductCard, Schema
 from ..security import audit, require
 from ..serializers import product_card
 
@@ -179,3 +181,33 @@ def delete_post(post_id: str, user: User = Depends(require("content")), db: Sess
         db.delete(p)
         db.commit()
     return Ok()
+
+
+class BlogImportOut(Schema):
+    title: str
+    excerpt: str | None
+    content: str
+    cover_image: str | None
+    images: int
+    tables: int
+    words: int
+    source: str
+    warnings: list[str]
+
+
+MAX_IMPORT_BYTES = 25 * 1024 * 1024
+
+
+@router.post("/admin/blog/import", response_model=BlogImportOut)
+async def import_document(file: UploadFile = File(...), user: User = Depends(require("content"))):
+    """Convert a Word/PDF/Markdown/text file into a draft (nothing is saved until the article itself is saved)."""
+    data = await file.read(MAX_IMPORT_BYTES + 1)
+    if len(data) > MAX_IMPORT_BYTES:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "The file must be 25 MB or smaller")
+    if not data:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "The file is empty")
+    try:
+        draft = await run_in_threadpool(doc_import.convert, file.filename or "document", data)
+    except doc_import.ImportFailed as e:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e)) from e
+    return BlogImportOut(**draft.__dict__)

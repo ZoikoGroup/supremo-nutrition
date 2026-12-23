@@ -2,16 +2,16 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { ExternalLink, Save, Search, Trash2, X } from "lucide-react";
-import { adminMutate } from "@/app/actions/admin";
+import { AlertTriangle, CheckCircle2, ExternalLink, FileText, FileUp, Loader2, Save, Search, Trash2, X } from "lucide-react";
+import { adminMutate, importBlogDocument, type BlogImport } from "@/app/actions/admin";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ui/misc";
 import { fromLocalInput, toLocalInput } from "@/lib/admin";
 import type { BlogPost } from "@/lib/types";
 import { cn, formatDateTime, slugify } from "@/lib/utils";
-import { Field, ImageUploader, inputSm, TagInput, Toggle, useConfirm } from "./controls";
+import { Field, ImageUploader, inputSm, Modal, TagInput, Toggle, useConfirm } from "./controls";
 import { MarkdownEditor } from "./markdown-editor";
 import { AdminThumb } from "./thumb";
 import { Panel } from "./ui";
@@ -56,6 +56,8 @@ const toForm = (p?: BlogPost): Form => ({
 });
 
 const words = (s: string) => (s.match(/\w+/g) ?? []).length;
+const IMPORT_RE = /\.(docx|pdf|md|markdown|txt)$/i;
+type Imported = BlogImport & { fileName: string };
 
 export function BlogForm({ post, products, categories }: { post?: BlogPost; products: ProductOption[]; categories: string[] }) {
   const router = useRouter();
@@ -74,6 +76,47 @@ export function BlogForm({ post, products, categories }: { post?: BlogPost; prod
     if (!q) return [];
     return products.filter((p) => !f.productSlugs.includes(p.slug) && p.name.toLowerCase().includes(q)).slice(0, 6);
   }, [productQuery, products, f.productSlugs]);
+
+  // ── import from Word / PDF / Markdown ──
+  const docInput = useRef<HTMLInputElement>(null);
+  const [importing, setImporting] = useState<string | null>(null);
+  const [pending, setPending] = useState<Imported | null>(null);
+  const [summary, setSummary] = useState<Imported | null>(null);
+
+  const applyImport = (d: Imported, how: "replace" | "append") => {
+    setF((s) => {
+      const replace = how === "replace";
+      const title = replace || !s.title.trim() ? d.title : s.title;
+      return {
+        ...s,
+        title,
+        slug: slugTouched ? s.slug : slugify(title).slice(0, 160),
+        excerpt: (replace || !s.excerpt.trim()) && d.excerpt ? d.excerpt.slice(0, 500) : s.excerpt,
+        content: replace || !s.content.trim() ? d.content : `${s.content.trimEnd()}\n\n${d.content}`,
+        coverImage: d.coverImage && (replace || !s.coverImage) ? d.coverImage : s.coverImage,
+      };
+    });
+    setPending(null);
+    setSummary(d);
+    toast.success(how === "append" ? "Document added to the end of the article" : "Document imported", { description: "Review it, then save as a draft or publish." });
+  };
+
+  const importFile = async (file: File) => {
+    if (!IMPORT_RE.test(file.name)) {
+      toast.error(/\.doc$/i.test(file.name) ? "Old .doc files aren't supported — open it in Word and save as .docx" : "Choose a Word (.docx), PDF, Markdown or text file");
+      return;
+    }
+    if (file.size > 25 * 1024 * 1024) return void toast.error("The file must be 25 MB or smaller");
+    setImporting(file.name);
+    const fd = new FormData();
+    fd.append("file", file);
+    const res = await importBlogDocument(fd);
+    setImporting(null);
+    if (!res.ok) return void toast.error(res.error);
+    const d = { ...res.data, fileName: file.name };
+    if (f.content.trim()) setPending(d);
+    else applyImport(d, "replace");
+  };
 
   const minutes = Math.max(1, Math.round(words(f.content) / 220));
   const scheduled = f.isPublished && f.publishedAt && new Date(f.publishedAt) > new Date();
@@ -140,8 +183,44 @@ export function BlogForm({ post, products, categories }: { post?: BlogPost; prod
           </div>
         </Panel>
 
-        <Panel title="Article" description={`${words(f.content).toLocaleString()} words · about ${minutes} min read. Use ## for section headings and ![alt](url) for images.`}>
-          <MarkdownEditor id="bp-content" value={f.content} onChange={(v) => set("content", v)} rows={28} placeholder="Start writing…" />
+        <Panel title="Article" description={`${words(f.content).toLocaleString()} words · about ${minutes} min read. Write here, paste from Word or Google Docs, or import a document.`}>
+          <div className="space-y-4">
+            <ImportBar busy={importing} onBrowse={() => docInput.current?.click()} onFile={importFile} />
+            {summary && <ImportSummary d={summary} onClose={() => setSummary(null)} />}
+            <MarkdownEditor
+              id="bp-content"
+              value={f.content}
+              onChange={(v) => set("content", v)}
+              rows={28}
+              placeholder="Start writing, paste from Word or Google Docs, or drop a .docx / .pdf file here…"
+              previewClassName="prose-article"
+              onImportFile={importFile}
+            />
+          </div>
+          <input
+            ref={docInput}
+            type="file"
+            hidden
+            accept=".docx,.pdf,.md,.markdown,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/markdown,text/plain"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (file) void importFile(file);
+            }}
+          />
+          <Modal
+            open={!!pending}
+            onClose={() => setPending(null)}
+            title="This article already has text"
+            description={pending ? `Import “${pending.fileName}” (${pending.words.toLocaleString()} words) by replacing the current article, or add it to the end?` : undefined}
+            footer={
+              <>
+                <Button variant="ghost" size="sm" onClick={() => setPending(null)}>Cancel</Button>
+                <Button variant="outline" size="sm" onClick={() => pending && applyImport(pending, "append")}>Add to end</Button>
+                <Button size="sm" onClick={() => pending && applyImport(pending, "replace")} autoFocus>Replace</Button>
+              </>
+            }
+          />
         </Panel>
 
         <Panel title="Search engine listing" description="Leave blank to use the title and excerpt.">
@@ -269,6 +348,78 @@ export function BlogForm({ post, products, categories }: { post?: BlogPost; prod
         </Panel>
       </aside>
       {dialog}
+    </div>
+  );
+}
+
+/** Drop zone / button for importing a document into the article. */
+function ImportBar({ busy, onBrowse, onFile }: { busy: string | null; onBrowse: () => void; onFile: (f: File) => void }) {
+  const [over, setOver] = useState(false);
+  return (
+    <div
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes("Files")) {
+          e.preventDefault();
+          setOver(true);
+        }
+      }}
+      onDragLeave={() => setOver(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        setOver(false);
+        const file = e.dataTransfer.files[0];
+        if (file) onFile(file);
+      }}
+      className={cn(
+        "flex flex-col gap-3 rounded-2xl border border-dashed p-4 transition-colors sm:flex-row sm:items-center",
+        over ? "border-flame bg-flame/10" : "border-white/15 bg-night/40",
+      )}
+    >
+      <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-flame/15 text-flame">
+        {busy ? <Loader2 className="size-5 animate-spin" /> : <FileUp className="size-5" />}
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="font-semibold text-bone">{busy ? `Importing ${busy}…` : "Import from Word or PDF"}</p>
+        <p className="text-[12.5px] text-mist">
+          {busy
+            ? "Reading headings, lists, tables and images. Large PDFs can take a few seconds."
+            : "Drop a .docx, .pdf, .md or .txt file. Headings, lists, tables, links and images are kept, and the title, excerpt and cover are filled in."}
+        </p>
+      </div>
+      <Button type="button" variant="outline" size="sm" onClick={onBrowse} disabled={!!busy} className="shrink-0">
+        <FileText className="size-3.5" /> Choose file
+      </Button>
+    </div>
+  );
+}
+
+function ImportSummary({ d, onClose }: { d: Imported; onClose: () => void }) {
+  const facts = [
+    `${d.words.toLocaleString()} words`,
+    d.images ? `${d.images} image${d.images > 1 ? "s" : ""}` : null,
+    d.tables ? `${d.tables} table${d.tables > 1 ? "s" : ""}` : null,
+    d.coverImage ? "cover set" : null,
+  ].filter(Boolean);
+  return (
+    <div className={cn("relative rounded-2xl border p-4 pr-10", d.warnings.length ? "border-warning/30 bg-warning/[0.06]" : "border-success/30 bg-success/[0.06]")}>
+      <button type="button" onClick={onClose} aria-label="Dismiss" className="absolute right-3 top-3 grid size-7 place-items-center rounded-lg text-smoke hover:bg-white/5 hover:text-bone">
+        <X className="size-4" />
+      </button>
+      <p className="flex items-center gap-2 font-semibold text-bone">
+        <CheckCircle2 className="size-4 text-success" /> Imported “{d.fileName}”
+      </p>
+      <p className="mt-1 text-[12.5px] text-mist">
+        {d.source} · {facts.join(" · ")}. Check the preview, then save as a draft or publish.
+      </p>
+      {d.warnings.length > 0 && (
+        <ul className="mt-3 space-y-1.5">
+          {d.warnings.map((w) => (
+            <li key={w} className="flex gap-2 text-[12.5px] text-warning">
+              <AlertTriangle className="mt-0.5 size-3.5 shrink-0" /> {w}
+            </li>
+          ))}
+        </ul>
+      )}
     </div>
   );
 }

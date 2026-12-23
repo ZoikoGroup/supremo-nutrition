@@ -40,6 +40,7 @@ class UserOut(Schema):
     name: str
     email: str
     phone: str | None = None
+    avatar: str | None = None
     role: str
     permissions: list[str] = []
     marketing_opt_in: bool = False
@@ -374,7 +375,37 @@ class QuoteOut(Schema):
 
 
 class PaymentStartIn(QuoteIn):
-    pass
+    saved_card_id: str | None = None  # pay with a card saved in the account
+
+
+class SavedCardOut(Schema):
+    id: str
+    provider: str
+    brand: str
+    last4: str
+    exp_month: int
+    exp_year: int
+    holder_name: str | None = None
+    nickname: str | None = None
+    is_default: bool
+    expired: bool = False
+    created_at: UTCDatetime
+
+
+class SavedCardIn(Schema):
+    """Stripe: the confirmed SetupIntent. Test gateway: the test card (only brand/last 4/expiry are kept)."""
+    setup_intent_id: str | None = None
+    card_number: str | None = Field(default=None, max_length=30)
+    expiry: str | None = Field(default=None, max_length=7)
+    cvc: str | None = Field(default=None, max_length=4)
+    holder_name: str | None = Field(default=None, max_length=120)
+    nickname: str | None = Field(default=None, max_length=40)
+    make_default: bool = False
+
+
+class SavedCardUpdate(Schema):
+    nickname: str | None = Field(default=None, max_length=40)
+    is_default: bool | None = None
 
 
 class PaymentStartOut(Schema):
@@ -389,10 +420,11 @@ class PaymentStartOut(Schema):
 
 class DemoPayIn(Schema):
     payment_id: str
-    card_number: str
-    expiry: str
-    cvc: str
+    card_number: str = ""
+    expiry: str = ""
+    cvc: str = ""
     name: str | None = None
+    saved_card_id: str | None = None
 
 
 class PaymentProof(Schema):

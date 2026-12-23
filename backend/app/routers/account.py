@@ -5,12 +5,15 @@ from pydantic import Field
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session, selectinload
 
+from .. import payments
+from ..config import settings
 from ..database import get_db
 from ..emails import notify
-from ..models import Address, Cart, Order, Product, ProductVariant, ReturnRequest, User, WishlistItem
+from ..models import Address, Cart, Order, Product, ProductVariant, ReturnRequest, SavedCard, User, WishlistItem
 from ..orders import ORDER_LOAD, add_event, cancel, new_number
 from ..schemas import (
-    AddressIn, AddressOut, CartLine, CartLineOut, Ok, OrderOut, ProductCard, ReturnIn, ReturnOut, Schema,
+    AddressIn, AddressOut, CartLine, CartLineOut, Ok, OrderOut, ProductCard, ReturnIn, ReturnOut, SavedCardIn,
+    SavedCardOut, SavedCardUpdate, Schema,
 )
 from ..security import get_current_user
 from ..serializers import order_out, product_card, return_out
@@ -234,5 +237,107 @@ def save_cart(body: CartIn, user: User = Depends(get_current_user), db: Session 
     cart.items = items
     cart.updated_at = datetime.now(timezone.utc)
     cart.reminders_sent = 0
+    db.commit()
+    return Ok()
+
+
+# ───────────── Saved cards ─────────────
+MAX_CARDS = 10
+
+
+def card_out(c: SavedCard) -> SavedCardOut:
+    return SavedCardOut.model_validate(c).model_copy(update={"expired": payments.card_expired(c)})
+
+
+def _cards(db: Session, user: User) -> list[SavedCard]:
+    """Cards usable with the active gateway (test cards are hidden once Stripe is switched on, and vice versa)."""
+    return db.scalars(select(SavedCard).where(SavedCard.user_id == user.id, SavedCard.provider == payments.provider())
+                      .order_by(SavedCard.is_default.desc(), SavedCard.created_at.desc())).all()
+
+
+@router.get("/cards", response_model=list[SavedCardOut])
+def list_cards(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    return [card_out(c) for c in _cards(db, user)]
+
+
+@router.post("/cards/setup")
+def start_card_setup(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    """Stripe: opens a SetupIntent for the card form. Test gateway: nothing to open."""
+    if payments.provider() == "demo":
+        return {"provider": "demo", "setupIntentId": None, "clientSecret": None, "publishableKey": None}
+    try:
+        si_id, secret = payments.open_setup(user)
+    except payments.PaymentError as e:
+        raise HTTPException(status.HTTP_502_BAD_GATEWAY, str(e)) from e
+    db.commit()  # keeps a newly created Stripe customer id
+    return {"provider": "stripe", "setupIntentId": si_id, "clientSecret": secret,
+            "publishableKey": settings.stripe_publishable_key or None}
+
+
+@router.post("/cards", response_model=SavedCardOut, status_code=201)
+def add_card(body: SavedCardIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    existing = _cards(db, user)
+    if len(existing) >= MAX_CARDS:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, f"You can save up to {MAX_CARDS} cards")
+    try:
+        if payments.provider() == "stripe":
+            if not body.setup_intent_id:
+                raise payments.PaymentError("Missing card confirmation")
+            details = payments.finish_setup(user, body.setup_intent_id)
+        else:
+            if not (body.card_number and body.expiry and body.cvc):
+                raise payments.PaymentError("Enter the card number, expiry and CVC")
+            details = payments.test_card_details(body.card_number, body.expiry, body.cvc)
+    except payments.PaymentError as e:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e)) from e
+    dup = next((c for c in existing if c.provider_ref == details["provider_ref"] or (
+        c.brand == details["brand"] and c.last4 == details["last4"] and c.exp_month == details["exp_month"]
+        and c.exp_year == details["exp_year"])), None)
+    if dup:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"Your {dup.brand.title()} ending {dup.last4} is already saved")
+    make_default = body.make_default or not existing
+    if make_default:
+        for c in existing:
+            c.is_default = False
+    card = SavedCard(user_id=user.id, provider=payments.provider(), is_default=make_default,
+                     holder_name=(body.holder_name or details.get("holder_name") or "").strip() or None,
+                     nickname=(body.nickname or "").strip() or None,
+                     **{k: v for k, v in details.items() if k != "holder_name"})
+    db.add(card)
+    db.commit()
+    return card_out(card)
+
+
+def _own_card(db: Session, user: User, card_id: str) -> SavedCard:
+    c = db.get(SavedCard, card_id)
+    if not c or c.user_id != user.id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Card not found")
+    return c
+
+
+@router.patch("/cards/{card_id}", response_model=SavedCardOut)
+def update_card(card_id: str, body: SavedCardUpdate, user: User = Depends(get_current_user),
+                db: Session = Depends(get_db)):
+    c = _own_card(db, user, card_id)
+    if body.nickname is not None:
+        c.nickname = body.nickname.strip() or None
+    if body.is_default:
+        for other in _cards(db, user):
+            other.is_default = other.id == c.id
+    db.commit()
+    return card_out(c)
+
+
+@router.delete("/cards/{card_id}", response_model=Ok)
+def delete_card(card_id: str, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    c = _own_card(db, user, card_id)
+    payments.forget_card(c)
+    was_default = c.is_default
+    db.delete(c)
+    db.flush()
+    if was_default:
+        nxt = next(iter(_cards(db, user)), None)
+        if nxt:
+            nxt.is_default = True
     db.commit()
     return Ok()

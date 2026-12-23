@@ -9,6 +9,8 @@ export type SessionPayload = {
   sub: string;
   name: string;
   email: string;
+  /** Profile photo URL, if the customer uploaded one. */
+  avatar?: string | null;
   role: "CUSTOMER" | "STAFF";
   /** Admin permissions (for showing/hiding UI only — the API re-checks every call). */
   perms: string[];
