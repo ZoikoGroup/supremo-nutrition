@@ -1,0 +1,22 @@
+# Local PostgreSQL for Supremo Nutrition.  Start: docker compose up -d
+services:
+  db:
+    image: postgres:17-alpine
+    container_name: supremo-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: supremo
+      POSTGRES_USER: supremo
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:5460:5432"
+    volumes:
+      - supremo_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U supremo -d supremo"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  supremo_pg:
