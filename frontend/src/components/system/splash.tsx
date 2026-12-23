@@ -3,16 +3,24 @@
 import { useEffect } from "react";
 
 const MIN_MS = 2100; // fallback when the animation can't be observed
+const KEY = "sn-intro-seen";
 
 /**
- * Branded "charge-up" intro shown whenever the site is opened or refreshed (moving between pages inside the site
- * uses the top progress bar instead). Everything is CSS-animated and server-rendered, so it starts before any
- * JavaScript runs; this component only triggers the split-screen exit once the page is ready.
+ * Branded "charge-up" intro, shown only when someone first opens the website (once per browser tab session —
+ * refreshing or opening other pages doesn't replay it). It is CSS-animated and server-rendered so it starts before
+ * any JavaScript runs; an inline script in <head> hides it before first paint when it was already shown.
  */
 export function Splash() {
   useEffect(() => {
     const el = document.getElementById("sn-splash");
     if (!el) return;
+    if (document.documentElement.classList.contains("sn-intro-seen")) {
+      el.remove();
+      return;
+    }
+    try {
+      sessionStorage.setItem(KEY, "1");
+    } catch {}
     let done = false;
     const exit = () => {
       if (done) return;
@@ -86,3 +94,6 @@ export function Splash() {
     </div>
   );
 }
+
+/** Runs before first paint: skip the intro when it already played in this tab session. */
+export const INTRO_SCRIPT = `try{if(sessionStorage.getItem("${KEY}"))document.documentElement.classList.add("sn-intro-seen")}catch(e){}`;

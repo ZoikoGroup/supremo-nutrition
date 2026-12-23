@@ -293,6 +293,7 @@
   /* safety net: disappears on its own if JavaScript never runs */
   animation: sp-auto-out .6s ease 5s forwards;
 }
+.sn-intro-seen .splash { display: none; }
 .sp-panel { position: absolute; left: 0; right: 0; height: 50.5%; background: #07070a; transition: transform .8s cubic-bezier(.77,0,.18,1) .22s; }
 .sp-top { top: 0; }
 .sp-bottom { bottom: 0; }

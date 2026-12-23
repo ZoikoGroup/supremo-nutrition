@@ -3,7 +3,7 @@ import { Archivo, JetBrains_Mono, Manrope } from "next/font/google";
 import { Suspense } from "react";
 import { Toaster } from "sonner";
 import { RouteProgress } from "@/components/system/route-progress";
-import { Splash } from "@/components/system/splash";
+import { INTRO_SCRIPT, Splash } from "@/components/system/splash";
 import { site } from "@/lib/site";
 import "./globals.css";
 
@@ -70,6 +70,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       className={`${archivo.variable} ${manrope.variable} ${mono.variable} h-full`}
       suppressHydrationWarning
     >
+      <head>
+        {/* hides the intro before first paint once it has played in this tab */}
+        <script dangerouslySetInnerHTML={{ __html: INTRO_SCRIPT }} />
+      </head>
       <body className="flex min-h-full flex-col">
         <Splash />
         <Suspense fallback={null}>
