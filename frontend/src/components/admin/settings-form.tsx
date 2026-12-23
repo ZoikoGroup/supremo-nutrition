@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { toast } from "sonner";
-import { AtSign, Camera, CirclePlay, Megaphone, Music2, Percent, Save, Store, ThumbsUp, type LucideIcon } from "lucide-react";
+import { AtSign, Briefcase, Camera, CirclePlay, Megaphone, Music2, Percent, Pin, Save, Store, ThumbsUp, type LucideIcon } from "lucide-react";
 import { adminMutate } from "@/app/actions/admin";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -35,6 +35,8 @@ const SOCIAL: { key: string; label: string; icon: LucideIcon }[] = [
   { key: "youtube", label: "YouTube", icon: CirclePlay },
   { key: "x", label: "X (Twitter)", icon: AtSign },
   { key: "tiktok", label: "TikTok", icon: Music2 },
+  { key: "pinterest", label: "Pinterest", icon: Pin },
+  { key: "linkedin", label: "LinkedIn", icon: Briefcase },
 ];
 
 export function SettingsForm({ settings }: { settings: RawSettings }) {
